@@ -10,7 +10,7 @@
  *   - nexusclaw_proxy_policy_reloads_total{status}
  */
 
-const LATENCY_BUCKETS = Object.freeze([0.25, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000]);
+export const LATENCY_BUCKETS = Object.freeze([0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000]);
 
 function escapeLabelValue(val) {
   return String(val).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
@@ -54,6 +54,8 @@ export class MetricsRegistry {
   }
 
   observeLatency(protocol, latencyMs) {
+    if (!Number.isFinite(latencyMs)) return;
+    const value = latencyMs < 0 ? 0 : latencyMs;
     let hist = this.latencyByProtocol.get(protocol);
     if (!hist) {
       hist = {
@@ -64,12 +66,12 @@ export class MetricsRegistry {
       this.latencyByProtocol.set(protocol, hist);
     }
     for (let i = 0; i < LATENCY_BUCKETS.length; i++) {
-      if (latencyMs <= LATENCY_BUCKETS[i]) {
+      if (value <= LATENCY_BUCKETS[i]) {
         hist.buckets[i] += 1;
       }
     }
     hist.count += 1;
-    hist.sum += latencyMs;
+    hist.sum += value;
   }
 
   toPrometheusText() {
