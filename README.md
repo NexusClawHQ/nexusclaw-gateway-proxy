@@ -4,6 +4,14 @@
 
 > **Live Portal & Docs**: [https://nexusclawhq.github.io/reports/gateway-proxy-10k-en.html](https://nexusclawhq.github.io/reports/gateway-proxy-10k-en.html) · **All 6 Repos & 281-Page Knowledge Hub**: [https://nexusclawhq.github.io/](https://nexusclawhq.github.io/)
 
+<!-- ORG-CALLOUT:nexusclaw-gateway-proxy -->
+> **Part of the [NexusClaw AI-Native Enterprise Organizational Operating System](https://nexusclawhq.github.io/)**
+>
+> **Why this repo exists inside the Org OS**: When digital employees run autonomously across sales, design, regional BI, and after-sales teams, leadership needs a single verifiable boundary between internal business objects and external foundation models. `nexusclaw-gateway-proxy` is the **zero-dependency org-wide model traffic perimeter** underneath the Org OS—enforcing pre-model PII vaulting, chunk-boundary-safe SSE token restoration, hot-reloaded governance policy, and a tamper-evident SQLite3 SHA-256 audit ledger (`10,775.53 req/s`, P50 `0.072 ms`, `0` upstream raw PII leaks across 10,000 stress requests) across OpenAI, DashScope, and Anthropic traffic.
+>
+> **Explore the full Org OS**: [Org-OS Main Portal](https://nexusclawhq.github.io/) | [Org-OS Whitepaper & 75 FAQs](https://nexusclawhq.github.io/org-os/) | [10-Role Day-in-the-Life Theater](https://nexusclawhq.github.io/roles/) | [CEO/COO Wait-Cost Calculator (#21-#22)](https://nexusclawhq.github.io/tools-v10/)
+<!-- /ORG-CALLOUT:nexusclaw-gateway-proxy -->
+
 > **Objective Applicability Boundary**: If your team only needs a 1-2 week prototype, single-user prompt script, or non-sensitive automation, lightweight platforms such as **Dify**, **Coze**, or **n8n** are simpler to deploy. Use `nexusclaw-gateway-proxy` when enterprise engineering teams need a zero-dependency reverse proxy enforcing pre-model PII vaulting, chunk-boundary-safe SSE token restoration, hot-reloaded YAML governance policies, Prometheus telemetry, and a tamper-evident SQLite3 SHA-256 audit ledger across OpenAI, DashScope, and Anthropic protocols.
 
 ## Verified 10,000-Request Stress Benchmark Metrics
