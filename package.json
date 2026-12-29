@@ -1,0 +1,40 @@
+{
+  "name": "nexusclaw-gateway-proxy",
+  "version": "1.0.0",
+  "description": "Zero-dependency production AI governance reverse proxy gateway with multi-protocol adapters (OpenAI, DashScope, Anthropic), pre-model checksum PII vault, chunk-boundary-safe SSE stream token restorer, YAML policy hot-reload with rollback, Prometheus metrics, and SQLite3 SHA-256 tamper-evident audit ledger.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "NexusClaw Governance Engineering Team (Shanghai Luyun Internet Technology Co., Ltd.)",
+  "homepage": "https://nexusclaw.cn",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "bin": {
+    "nexusclaw-proxy": "./bin/nexusclaw-proxy.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "scripts": {
+    "start": "node --no-warnings=ExperimentalWarning bin/nexusclaw-proxy.mjs",
+    "start:demo": "node --no-warnings=ExperimentalWarning bin/nexusclaw-proxy.mjs --demo-upstream",
+    "stress": "node --no-warnings=ExperimentalWarning scripts/run-10k-stress.mjs",
+    "charts": "node --no-warnings=ExperimentalWarning scripts/generate-charts.mjs",
+    "test": "node --no-warnings=ExperimentalWarning --test test/gateway.test.mjs",
+    "all": "npm run stress && npm run charts && npm run test"
+  },
+  "keywords": [
+    "ai-gateway",
+    "llm-proxy",
+    "pii-redaction",
+    "sse-streaming",
+    "ai-governance",
+    "sqlite3",
+    "audit-ledger",
+    "prometheus",
+    "openai-proxy",
+    "anthropic-proxy",
+    "dashscope-proxy",
+    "nexusclaw"
+  ]
+}

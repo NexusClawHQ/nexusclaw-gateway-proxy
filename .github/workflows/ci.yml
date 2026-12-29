@@ -1,0 +1,19 @@
+name: Gateway Proxy CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  test-gateway:
+    name: Unit, Protocol, SSE & 10k Stress Verification (Node 24)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run 10k stress benchmark and 22-test suite
+        run: npm run stress && npm test

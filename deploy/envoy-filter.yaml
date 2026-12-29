@@ -1,0 +1,70 @@
+# Envoy Proxy Static Listener & Cluster Configuration
+# Routes multi-protocol LLM traffic to NexusClaw AI Governance Reverse Proxy Gateway
+# with SSE-compatible stream_idle_timeout and RBAC header propagation.
+
+static_resources:
+  listeners:
+    - name: nexusclaw_ai_egress_listener
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 10000
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: nexusclaw_ai_proxy
+                stream_idle_timeout: 0s
+                route_config:
+                  name: ai_governance_routes
+                  virtual_hosts:
+                    - name: llm_protocols
+                      domains: ["*"]
+                      routes:
+                        - match:
+                            path: "/v1/chat/completions"
+                          route:
+                            cluster: nexusclaw_gateway_cluster
+                            timeout: 0s
+                        - match:
+                            path: "/api/v1/services/aigc/text-generation/generation"
+                          route:
+                            cluster: nexusclaw_gateway_cluster
+                            timeout: 0s
+                        - match:
+                            path: "/v1/messages"
+                          route:
+                            cluster: nexusclaw_gateway_cluster
+                            timeout: 0s
+                        - match:
+                            path: "/health"
+                          route:
+                            cluster: nexusclaw_gateway_cluster
+                            timeout: 5s
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: nexusclaw_gateway_cluster
+      connect_timeout: 2s
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      health_checks:
+        - timeout: 2s
+          interval: 10s
+          unhealthy_threshold: 3
+          healthy_threshold: 2
+          http_health_check:
+            path: "/health"
+      load_assignment:
+        cluster_name: nexusclaw_gateway_cluster
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: nexusclaw-gateway-proxy
+                      port_value: 8787

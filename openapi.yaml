@@ -1,0 +1,557 @@
+openapi: 3.1.0
+info:
+  title: NexusClaw Zero-Dependency AI Governance Reverse Proxy Gateway
+  version: 1.0.0
+  description: >
+    Production multi-protocol AI governance reverse proxy gateway implementing
+    pre-model deterministic checksum PII tokenization, chunk-boundary-safe SSE
+    streaming token restoration per X-NexusClaw-Role, atomic YAML policy hot-reload
+    with automatic rollback, Prometheus metrics, and a tamper-evident SQLite3 SHA-256
+    hash-chained audit ledger.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: http://localhost:8787
+    description: Local or sidecar gateway instance
+tags:
+  - name: Proxy
+    description: Multi-protocol LLM governance proxy routes
+  - name: Observability
+    description: Health and Prometheus metrics endpoints
+  - name: Admin
+    description: Tamper-evident audit verification and YAML policy hot-reload
+components:
+  parameters:
+    NexusClawRoleHeader:
+      name: X-NexusClaw-Role
+      in: header
+      required: true
+      description: >
+        Caller RBAC role evaluated fail-closed against config/policy.yaml
+        (e.g., frontline_agent, regional_manager, admin_compliance, external_readonly).
+      schema:
+        type: string
+        enum:
+          - frontline_agent
+          - regional_manager
+          - admin_compliance
+          - external_readonly
+    RequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Optional caller correlation ID recorded in the SQLite3 audit ledger.
+      schema:
+        type: string
+  headers:
+    X-NexusClaw-Request-Id:
+      description: Unique request identifier written to the SQLite3 audit ledger.
+      schema:
+        type: string
+    X-NexusClaw-Policy-Hash:
+      description: Active 16-hex SHA-256 hash of the loaded YAML governance policy.
+      schema:
+        type: string
+    X-NexusClaw-Role:
+      description: Evaluated caller role.
+      schema:
+        type: string
+    X-NexusClaw-PII-Redacted:
+      description: Number of PII entities detected and tokenized prior to upstream forwarding.
+      schema:
+        type: string
+    X-NexusClaw-Decision:
+      description: Final governance decision (ALLOW, ALLOW_REDACTED, ALLOW_RESTORED, BLOCK_AUTH, BLOCK_POLICY, BLOCK_RATE_LIMIT, BLOCK_INVALID_JSON).
+      schema:
+        type: string
+    X-NexusClaw-Restore-Receipt:
+      description: SHA-256 audit receipt hash issued when admin_compliance restores raw PII values.
+      schema:
+        type: string
+  schemas:
+    GatewayError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+    OpenAiChatRequest:
+      type: object
+      required:
+        - model
+        - messages
+      properties:
+        model:
+          type: string
+          examples: ["gpt-4.1-mini", "deepseek-chat", "qwen2.5-72b-instruct"]
+        stream:
+          type: boolean
+          default: false
+        messages:
+          type: array
+          items:
+            type: object
+            required:
+              - role
+            properties:
+              role:
+                type: string
+                enum: [system, user, assistant, tool]
+              content:
+                oneOf:
+                  - type: string
+                  - type: array
+                    items:
+                      type: object
+              tool_calls:
+                type: array
+                items:
+                  type: object
+    DashScopeGenerationRequest:
+      type: object
+      required:
+        - model
+        - input
+      properties:
+        model:
+          type: string
+          examples: ["qwen-plus", "qwen-max"]
+        input:
+          type: object
+          properties:
+            prompt:
+              type: string
+            messages:
+              type: array
+              items:
+                type: object
+                properties:
+                  role:
+                    type: string
+                  content:
+                    oneOf:
+                      - type: string
+                      - type: array
+                        items:
+                          type: object
+        parameters:
+          type: object
+          properties:
+            result_format:
+              type: string
+              enum: [message, text]
+            incremental_output:
+              type: boolean
+    AnthropicMessagesRequest:
+      type: object
+      required:
+        - model
+        - max_tokens
+        - messages
+      properties:
+        model:
+          type: string
+          examples: ["claude-sonnet-4-20250514"]
+        max_tokens:
+          type: integer
+          minimum: 1
+        stream:
+          type: boolean
+          default: false
+        system:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+        messages:
+          type: array
+          items:
+            type: object
+            required:
+              - role
+              - content
+            properties:
+              role:
+                type: string
+                enum: [user, assistant]
+              content:
+                oneOf:
+                  - type: string
+                  - type: array
+                    items:
+                      type: object
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+        - version
+        - policy_hash
+        - audit_chain_valid
+        - audit_rows
+        - uptime_ms
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        service:
+          type: string
+        version:
+          type: string
+        policy_hash:
+          type: string
+        policy_version:
+          type: string
+        policy_reloads:
+          type: integer
+        policy_rollbacks:
+          type: integer
+        audit_chain_valid:
+          type: boolean
+        audit_rows:
+          type: integer
+        audit_head_hash:
+          type: string
+        uptime_ms:
+          type: integer
+    AuditVerifyResponse:
+      type: object
+      required:
+        - valid
+        - totalRows
+        - verifiedRows
+        - firstBrokenId
+        - reason
+        - verifyTimeMs
+        - headHash
+      properties:
+        valid:
+          type: boolean
+        totalRows:
+          type: integer
+        verifiedRows:
+          type: integer
+        firstBrokenId:
+          type: ["integer", "null"]
+        reason:
+          type: string
+        verifyTimeMs:
+          type: number
+        headHash:
+          type: string
+    PolicyReloadResponse:
+      type: object
+      required:
+        - ok
+        - rolledBack
+        - previousPolicyHash
+        - activePolicyHash
+      properties:
+        ok:
+          type: boolean
+        rolledBack:
+          type: boolean
+        previousPolicyHash:
+          type: string
+        activePolicyHash:
+          type: string
+        version:
+          type: string
+        reloadCount:
+          type: integer
+        rollbackCount:
+          type: integer
+        reloadedAt:
+          type: string
+        error:
+          type: string
+paths:
+  /v1/chat/completions:
+    post:
+      tags: [Proxy]
+      operationId: proxyOpenAiChatCompletions
+      summary: Proxy OpenAI-compatible chat completions (OpenAI, DeepSeek, vLLM, Ollama, Qwen)
+      parameters:
+        - $ref: "#/components/parameters/NexusClawRoleHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenAiChatRequest"
+      responses:
+        "200":
+          description: Governed chat completion response (JSON or chunk-boundary-safe SSE stream)
+          headers:
+            X-NexusClaw-Request-Id:
+              $ref: "#/components/headers/X-NexusClaw-Request-Id"
+            X-NexusClaw-Policy-Hash:
+              $ref: "#/components/headers/X-NexusClaw-Policy-Hash"
+            X-NexusClaw-Role:
+              $ref: "#/components/headers/X-NexusClaw-Role"
+            X-NexusClaw-PII-Redacted:
+              $ref: "#/components/headers/X-NexusClaw-PII-Redacted"
+            X-NexusClaw-Decision:
+              $ref: "#/components/headers/X-NexusClaw-Decision"
+            X-NexusClaw-Restore-Receipt:
+              $ref: "#/components/headers/X-NexusClaw-Restore-Receipt"
+          content:
+            application/json:
+              schema:
+                type: object
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Malformed JSON rejected fail-closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "403":
+          description: Missing/unknown role, forbidden protocol, or blocked payload pattern
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "413":
+          description: Request exceeds configured max_body_bytes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "429":
+          description: Per-role rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "502":
+          description: Upstream provider error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+  /api/v1/services/aigc/text-generation/generation:
+    post:
+      tags: [Proxy]
+      operationId: proxyDashScopeGeneration
+      summary: Proxy Alibaba DashScope text generation (JSON and SSE)
+      parameters:
+        - $ref: "#/components/parameters/NexusClawRoleHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: X-DashScope-SSE
+          in: header
+          required: false
+          schema:
+            type: string
+            enum: [enable, disable]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashScopeGenerationRequest"
+      responses:
+        "200":
+          description: Governed DashScope generation response (JSON or SSE stream)
+          headers:
+            X-NexusClaw-Request-Id:
+              $ref: "#/components/headers/X-NexusClaw-Request-Id"
+            X-NexusClaw-Policy-Hash:
+              $ref: "#/components/headers/X-NexusClaw-Policy-Hash"
+            X-NexusClaw-Role:
+              $ref: "#/components/headers/X-NexusClaw-Role"
+            X-NexusClaw-PII-Redacted:
+              $ref: "#/components/headers/X-NexusClaw-PII-Redacted"
+            X-NexusClaw-Decision:
+              $ref: "#/components/headers/X-NexusClaw-Decision"
+            X-NexusClaw-Restore-Receipt:
+              $ref: "#/components/headers/X-NexusClaw-Restore-Receipt"
+          content:
+            application/json:
+              schema:
+                type: object
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Malformed JSON rejected fail-closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "403":
+          description: Unauthorized role or blocked policy pattern
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "429":
+          description: Per-role rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "502":
+          description: Upstream provider error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+  /v1/messages:
+    post:
+      tags: [Proxy]
+      operationId: proxyAnthropicMessages
+      summary: Proxy Anthropic Messages API (JSON and content_block_delta SSE)
+      parameters:
+        - $ref: "#/components/parameters/NexusClawRoleHeader"
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: anthropic-version
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnthropicMessagesRequest"
+      responses:
+        "200":
+          description: Governed Anthropic Messages response (JSON or SSE stream)
+          headers:
+            X-NexusClaw-Request-Id:
+              $ref: "#/components/headers/X-NexusClaw-Request-Id"
+            X-NexusClaw-Policy-Hash:
+              $ref: "#/components/headers/X-NexusClaw-Policy-Hash"
+            X-NexusClaw-Role:
+              $ref: "#/components/headers/X-NexusClaw-Role"
+            X-NexusClaw-PII-Redacted:
+              $ref: "#/components/headers/X-NexusClaw-PII-Redacted"
+            X-NexusClaw-Decision:
+              $ref: "#/components/headers/X-NexusClaw-Decision"
+            X-NexusClaw-Restore-Receipt:
+              $ref: "#/components/headers/X-NexusClaw-Restore-Receipt"
+          content:
+            application/json:
+              schema:
+                type: object
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Malformed JSON rejected fail-closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "403":
+          description: Unauthorized role or blocked policy pattern
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "429":
+          description: Per-role rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "502":
+          description: Upstream provider error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+  /health:
+    get:
+      tags: [Observability]
+      operationId: getHealth
+      summary: Gateway liveness, active policy hash, and SQLite3 chain status
+      responses:
+        "200":
+          description: Current gateway health snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /metrics:
+    get:
+      tags: [Observability]
+      operationId: getPrometheusMetrics
+      summary: Prometheus text exposition metrics (v0.0.4)
+      responses:
+        "200":
+          description: Prometheus exposition format containing request, PII, block, latency histogram, and policy reload counters
+          content:
+            text/plain:
+              schema:
+                type: string
+  /admin/audit/verify:
+    get:
+      tags: [Admin]
+      operationId: verifyAuditLedgerChain
+      summary: Live full-table SHA-256 hash-chain integrity verification over SQLite3 ledger
+      parameters:
+        - $ref: "#/components/parameters/NexusClawRoleHeader"
+      responses:
+        "200":
+          description: Entire SQLite3 SHA-256 hash chain verified intact
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditVerifyResponse"
+        "403":
+          description: Caller role lacks admin_access privileges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "409":
+          description: Tamper or broken hash linkage detected in SQLite3 audit ledger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditVerifyResponse"
+  /admin/policy/reload:
+    post:
+      tags: [Admin]
+      operationId: reloadGovernancePolicy
+      summary: Trigger atomic YAML policy hot-reload with automatic rollback on error
+      parameters:
+        - $ref: "#/components/parameters/NexusClawRoleHeader"
+      responses:
+        "200":
+          description: Policy reloaded and swapped atomically
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyReloadResponse"
+        "403":
+          description: Caller role lacks admin_access privileges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayError"
+        "422":
+          description: Invalid YAML or schema error; rolled back cleanly to last-known-good policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyReloadResponse"

@@ -1,0 +1,32 @@
+services:
+  nexusclaw-gateway-proxy:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: nexusclaw-gateway-proxy
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      NEXUSCLAW_POLICY_PATH: "/app/config/policy.yaml"
+      NEXUSCLAW_AUDIT_DB: "/data/audit-ledger.sqlite"
+      NEXUSCLAW_POLICY_WATCH: "true"
+      UPSTREAM_OPENAI_URL: "${UPSTREAM_OPENAI_URL:-https://api.openai.com}"
+      UPSTREAM_DASHSCOPE_URL: "${UPSTREAM_DASHSCOPE_URL:-https://dashscope.aliyuncs.com}"
+      UPSTREAM_ANTHROPIC_URL: "${UPSTREAM_ANTHROPIC_URL:-https://api.anthropic.com}"
+    volumes:
+      - ../config/policy.yaml:/app/config/policy.yaml:ro
+      - nexusclaw_audit_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  nexusclaw_audit_data:

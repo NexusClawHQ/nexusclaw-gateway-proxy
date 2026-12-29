@@ -1,0 +1,7 @@
+cohort,protocol,stream,count,passed,failed,pass_rate_pct,min_ms,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,effective_rps
+openai_json_pii,openai,false,2500,2500,0,100,0.051,0.083,0.068,0.116,0.328,3.922,12094.98
+openai_sse_split_tokens,openai,true,2000,2000,0,100,0.071,0.11,0.09,0.178,0.425,1.674,9050.11
+dashscope_json_and_sse,dashscope,mixed,1800,1800,0,100,0.049,0.085,0.072,0.102,0.244,1.726,11819.17
+anthropic_json_and_sse,anthropic,mixed,1700,1700,0,100,0.052,0.091,0.075,0.113,0.217,2.195,11015.58
+bom_sku_hard_negatives,openai,false,1000,1000,0,100,0.047,0.076,0.058,0.088,0.17,2.146,13203.33
+fail_closed_security,mixed,false,1000,1000,0,100,0.029,0.072,0.047,0.118,0.554,2.375,13835.59

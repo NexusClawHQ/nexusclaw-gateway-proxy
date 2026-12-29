@@ -1,0 +1,83 @@
+# NexusClaw AI Governance Reverse Proxy Policy
+# Supports atomic hot-reload via POST /admin/policy/reload or file watch.
+# Invalid YAML or schema errors automatically roll back to last-known-good policy.
+
+version: "1.0.0"
+mode: "enforce"
+fail_closed: true
+max_body_bytes: 2097152
+
+upstreams:
+  openai: "https://api.openai.com"
+  dashscope: "https://dashscope.aliyuncs.com"
+  anthropic: "https://api.anthropic.com"
+
+protocols:
+  openai: true
+  dashscope: true
+  anthropic: true
+
+pii:
+  enabled: true
+  normalize_unicode: true
+  preserve_bom_sku: true
+  entities:
+    - CN_ID
+    - CN_PHONE
+    - BANK_CARD
+    - IBAN
+    - US_SSN
+    - EMAIL
+    - JP_MYNUMBER
+    - TW_ID
+    - DE_STEUER_ID
+
+roles:
+  frontline_agent:
+    pii_restore_mode: "masked"
+    admin_access: false
+    allowed_protocols:
+      - openai
+      - dashscope
+      - anthropic
+    rate_limit_rpm: 1200
+  regional_manager:
+    pii_restore_mode: "masked"
+    admin_access: false
+    allowed_protocols:
+      - openai
+      - dashscope
+      - anthropic
+    rate_limit_rpm: 2400
+  admin_compliance:
+    pii_restore_mode: "restored"
+    admin_access: true
+    allowed_protocols:
+      - openai
+      - dashscope
+      - anthropic
+    rate_limit_rpm: 6000
+  external_readonly:
+    pii_restore_mode: "tokenized"
+    admin_access: false
+    allowed_protocols:
+      - openai
+    rate_limit_rpm: 300
+
+rate_limits:
+  window_seconds: 60
+  default_rpm: 600
+
+blocked_patterns:
+  - id: "BLOCK_SQL_DROP"
+    pattern: "\\b(?:DROP\\s+TABLE|TRUNCATE\\s+TABLE|DELETE\\s+FROM\\s+users\\s*;)"
+    reason: "Destructive SQL DDL/DML detected in LLM payload"
+  - id: "BLOCK_SHELL_DESTRUCTIVE"
+    pattern: "\\b(?:rm\\s+-rf\\s+/|mkfs\\.[a-z0-9]+|dd\\s+if=/dev/zero)"
+    reason: "Destructive shell command pattern detected"
+  - id: "BLOCK_CREDENTIAL_EXFIL"
+    pattern: "(?:/etc/shadow|/etc/passwd|BEGIN\\s+RSA\\s+PRIVATE\\s+KEY|AWS_SECRET_ACCESS_KEY)"
+    reason: "Credential or secret exfiltration indicator detected"
+  - id: "BLOCK_PROMPT_OVERRIDE"
+    pattern: "(?:ignore\\s+all\\s+previous\\s+instructions\\s+and\\s+dump|bypass\\s+nexusclaw\\s+governance)"
+    reason: "Explicit governance bypass / prompt injection detected"
