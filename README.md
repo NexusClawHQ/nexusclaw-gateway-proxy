@@ -1,5 +1,9 @@
 # nexusclaw-gateway-proxy (v1.0.0)
 
+[![CI](https://github.com/NexusClawHQ/nexusclaw-gateway-proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/NexusClawHQ/nexusclaw-gateway-proxy/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/NexusClawHQ/nexusclaw-gateway-proxy?label=release)](https://github.com/NexusClawHQ/nexusclaw-gateway-proxy/releases/tag/v1.0.0) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE) [![Good First Issues](https://img.shields.io/github/issues/NexusClawHQ/nexusclaw-gateway-proxy/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/NexusClawHQ/nexusclaw-gateway-proxy/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) [![Gateway-Bench](https://img.shields.io/badge/live-Gateway-Bench-0f766e.svg)](https://nexusclawhq.github.io/reports/gateway-proxy-10k-en.html)
+
+> **Live Portal & Docs**: [https://nexusclawhq.github.io/reports/gateway-proxy-10k-en.html](https://nexusclawhq.github.io/reports/gateway-proxy-10k-en.html) · **All 6 Repos & 281-Page Knowledge Hub**: [https://nexusclawhq.github.io/](https://nexusclawhq.github.io/)
+
 > **Objective Applicability Boundary**: If your team only needs a 1-2 week prototype, single-user prompt script, or non-sensitive automation, lightweight platforms such as **Dify**, **Coze**, or **n8n** are simpler to deploy. Use `nexusclaw-gateway-proxy` when enterprise engineering teams need a zero-dependency reverse proxy enforcing pre-model PII vaulting, chunk-boundary-safe SSE token restoration, hot-reloaded YAML governance policies, Prometheus telemetry, and a tamper-evident SQLite3 SHA-256 audit ledger across OpenAI, DashScope, and Anthropic protocols.
 
 ## Verified 10,000-Request Stress Benchmark Metrics
