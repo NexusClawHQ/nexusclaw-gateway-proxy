@@ -31,6 +31,8 @@ import {
   validateAndCompilePolicy,
   PolicyLoader,
   SqliteAuditLedger,
+  LATENCY_BUCKETS,
+  MetricsRegistry,
   createGatewayHandler,
   createSimulatedUpstreamTransport,
 } from '../src/index.mjs';
@@ -813,5 +815,86 @@ test('22. 10,000-request stress outputs and persisted SQLite3 10,000-row SHA-256
     assert.equal(chain.headHash, report.sqlite_audit_ledger.head_hash);
   } finally {
     ledger.close();
+  }
+});
+
+test('23. Prometheus latency histogram exposes sub-millisecond buckets with strict exposition syntax and monotonic counts', async () => {
+  for (const required of [0.05, 0.1, 0.25, 0.5, 1, 5]) {
+    assert.equal(LATENCY_BUCKETS.includes(required), true, `Missing required bucket le=${required}`);
+  }
+
+  const registry = new MetricsRegistry();
+  const samples = [0.03, 0.072, 0.2, 0.353, 0.8, 3.5, 12.0];
+  for (const ms of samples) {
+    registry.observeLatency('openai', ms);
+  }
+
+  const text = registry.toPrometheusText();
+  const lines = text.trimEnd().split('\n');
+
+  const helpIdx = lines.indexOf('# HELP nexusclaw_proxy_latency_ms Gateway end-to-end processing latency in milliseconds.');
+  const typeIdx = lines.indexOf('# TYPE nexusclaw_proxy_latency_ms histogram');
+  assert.ok(helpIdx >= 0, 'Missing # HELP line for nexusclaw_proxy_latency_ms');
+  assert.equal(typeIdx, helpIdx + 1, '# TYPE line must immediately follow # HELP line');
+
+  const bucketLines = lines.filter((line) => line.startsWith('nexusclaw_proxy_latency_ms_bucket{protocol="openai",'));
+  assert.equal(bucketLines.length, LATENCY_BUCKETS.length + 1);
+
+  const parsedBuckets = bucketLines.map((line) => {
+    const m = /^nexusclaw_proxy_latency_ms_bucket\{protocol="openai",le="([0-9.]+|\+Inf)"\} (\d+)$/.exec(line);
+    assert.ok(m, `Invalid Prometheus bucket line syntax: ${line}`);
+    return { le: m[1], count: Number(m[2]) };
+  });
+
+  // Verify bucket ordering and monotonic non-decreasing cumulative counts
+  for (let i = 0; i < parsedBuckets.length; i++) {
+    const expectedLe = i < LATENCY_BUCKETS.length ? String(LATENCY_BUCKETS[i]) : '+Inf';
+    assert.equal(parsedBuckets[i].le, expectedLe);
+    if (i > 0) {
+      assert.ok(
+        parsedBuckets[i].count >= parsedBuckets[i - 1].count,
+        `Histogram buckets must be monotonically non-decreasing at le=${parsedBuckets[i].le}`
+      );
+    }
+  }
+
+  const byLe = Object.fromEntries(parsedBuckets.map((b) => [b.le, b.count]));
+  assert.equal(byLe['0.05'], 1);
+  assert.equal(byLe['0.1'], 2);
+  assert.equal(byLe['0.25'], 3);
+  assert.equal(byLe['0.5'], 4);
+  assert.equal(byLe['1'], 5);
+  assert.equal(byLe['5'], 6);
+  assert.equal(byLe['+Inf'], samples.length);
+
+  const sumLine = lines.find((line) => line.startsWith('nexusclaw_proxy_latency_ms_sum{protocol="openai"} '));
+  const countLine = lines.find((line) => line.startsWith('nexusclaw_proxy_latency_ms_count{protocol="openai"} '));
+  assert.ok(sumLine && /^nexusclaw_proxy_latency_ms_sum\{protocol="openai"\} \d+\.\d{3}$/.test(sumLine));
+  assert.equal(countLine, `nexusclaw_proxy_latency_ms_count{protocol="openai"} ${samples.length}`);
+  assert.equal(Number(sumLine.split(' ')[1]), Number(samples.reduce((a, b) => a + b, 0).toFixed(3)));
+
+  // Also verify live /metrics exposition on the gateway handler
+  const gw = createGatewayHandler({ policyPath: DEFAULT_POLICY_PATH, dbPath: ':memory:', demoUpstream: true });
+  try {
+    for (let i = 0; i < 3; i++) {
+      await gw.dispatch({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { 'x-nexusclaw-role': 'frontline_agent' },
+        body: { model: 'gpt-4.1-mini', messages: [{ role: 'user', content: `latency probe ${i}` }] },
+      });
+    }
+    const res = await gw.dispatch({ method: 'GET', url: '/metrics' });
+    assert.equal(res.status, 200);
+    for (const le of ['0.05', '0.1', '0.25', '0.5', '1', '5', '+Inf']) {
+      assert.ok(
+        res.body.includes(`nexusclaw_proxy_latency_ms_bucket{protocol="openai",le="${le}"}`),
+        `Live /metrics missing le="${le}" bucket`
+      );
+    }
+    assert.ok(res.body.includes('nexusclaw_proxy_latency_ms_bucket{protocol="openai",le="+Inf"} 3'));
+    assert.ok(res.body.includes('nexusclaw_proxy_latency_ms_count{protocol="openai"} 3'));
+  } finally {
+    gw.close();
   }
 });

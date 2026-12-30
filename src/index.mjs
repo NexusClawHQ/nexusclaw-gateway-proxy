@@ -43,7 +43,7 @@ export {
   SqliteAuditLedger,
 } from './audit-ledger.mjs';
 
-export { MetricsRegistry } from './metrics.mjs';
+export { LATENCY_BUCKETS, MetricsRegistry } from './metrics.mjs';
 
 export {
   splitTextWithBrokenVaultTokens,
