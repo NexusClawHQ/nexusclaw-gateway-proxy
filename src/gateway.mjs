@@ -806,7 +806,6 @@ export function createGatewayHandler(options = {}) {
         res.end();
       } else if (upstreamRes.readableStream) {
         await new Promise((resolveStream, rejectStream) => {
-          upstreamRes.readableStream.setEncoding('utf8');
           upstreamRes.readableStream.on('data', (chunk) => {
             const transformed = transformer.pushChunk(chunk);
             if (transformed) res.write(transformed);

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { Readable } from 'node:stream';
 
 import {
   PiiVault,
@@ -27,6 +28,7 @@ import {
   isValidDeSteuerId,
   StreamingTokenRestorer,
   SseFrameParser,
+  formatSseFrame,
   parseStrictYaml,
   validateAndCompilePolicy,
   PolicyLoader,
@@ -294,6 +296,151 @@ test('08. OpenAI SSE /v1/chat/completions restores split-chunk tokens per role w
     assert.equal(adminParsed.sawDone, true);
     assert.equal(adminParsed.text.includes(VALID_VECTORS.CN_PHONE), true);
     assert.equal(adminParsed.text.includes(VALID_VECTORS.US_SSN), true);
+  } finally {
+    gw.close();
+  }
+});
+
+test('08a. SseFrameParser decodes multi-byte UTF-8 across 1-byte and 2-byte Buffer slices without U+FFFD', () => {
+  const sample = 'Résumé naïve Straße café € — 😀🚀👩‍🔬';
+  const body =
+    formatSseFrame({
+      data: JSON.stringify({ choices: [{ index: 0, delta: { content: sample }, finish_reason: null }] }),
+    }) + 'data: [DONE]\n\n';
+  const bytes = Buffer.from(body, 'utf8');
+
+  for (const pattern of [[1], [2], [1, 2], [2, 1, 3]]) {
+    const parser = new SseFrameParser();
+    const frames = [];
+    let offset = 0;
+    let step = 0;
+    while (offset < bytes.length) {
+      const size = pattern[step % pattern.length];
+      frames.push(...parser.push(bytes.subarray(offset, offset + size)));
+      offset += size;
+      step += 1;
+    }
+    frames.push(...parser.flush());
+
+    const dataFrames = frames.filter((f) => f.data && f.data.trim() !== '[DONE]');
+    assert.equal(dataFrames.length, 1);
+    const parsed = JSON.parse(dataFrames[0].data);
+    assert.equal(parsed.choices[0].delta.content, sample);
+    assert.equal(parsed.choices[0].delta.content.includes('\uFFFD'), false);
+    assert.equal(frames.some((f) => (f.data || '').includes('\uFFFD')), false);
+  }
+
+  const frameBytes = Buffer.from(formatSseFrame({ data: JSON.stringify({ text: sample }) }), 'utf8');
+  for (let cut = 1; cut < frameBytes.length; cut++) {
+    const parser = new SseFrameParser();
+    const frames = [
+      ...parser.push(frameBytes.subarray(0, cut)),
+      ...parser.push(frameBytes.subarray(cut)),
+      ...parser.flush(),
+    ];
+    assert.equal(frames.length, 1);
+    assert.equal(JSON.parse(frames[0].data).text, sample);
+    assert.equal(JSON.parse(frames[0].data).text.includes('\uFFFD'), false);
+  }
+});
+
+test('08b. Streaming gateway restores exact UTF-8 across split Buffer chunks per role with zero partial placeholder leaks', async () => {
+  const prefix = 'Résumé naïve Straße 😀 ';
+  const sep = ' — café 🚀 ';
+  const suffix = ' 👩‍🔬';
+  let capturedTokens = [];
+  let sliceSize = 1;
+
+  const transport = async ({ body }) => {
+    const userText = body.messages[0].content;
+    capturedTokens = [...userText.matchAll(/\[[A-Z_]+_[0-9a-f]{8}\]/g)].map((m) => m[0]);
+    const reply = prefix + capturedTokens[0] + sep + capturedTokens[1] + suffix;
+    const sse =
+      `data: ${JSON.stringify({
+        choices: [{ index: 0, delta: { content: reply }, finish_reason: null }],
+      })}\n\n` +
+      `data: ${JSON.stringify({
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      })}\n\n` +
+      'data: [DONE]\n\n';
+    const bytes = Buffer.from(sse, 'utf8');
+    function* slices() {
+      for (let i = 0; i < bytes.length; i += sliceSize) {
+        yield bytes.subarray(i, Math.min(i + sliceSize, bytes.length));
+      }
+    }
+    return {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+      isStream: true,
+      readableStream: Readable.from(slices()),
+    };
+  };
+
+  const gw = createGatewayHandler({
+    policyPath: DEFAULT_POLICY_PATH,
+    dbPath: ':memory:',
+    upstreamTransport: transport,
+  });
+
+  try {
+    const reqBody = {
+      model: 'deepseek-chat',
+      stream: true,
+      messages: [
+        {
+          role: 'user',
+          content: `Client ${prefix}${VALID_VECTORS.CN_PHONE}${sep}${VALID_VECTORS.EMAIL}${suffix}`,
+        },
+      ],
+    };
+
+    for (const size of [1, 2]) {
+      sliceSize = size;
+
+      const resAdmin = await gw.dispatch({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { 'x-nexusclaw-role': 'admin_compliance' },
+        body: reqBody,
+      });
+      assert.equal(resAdmin.status, 200);
+      const admin = collectAllSseDeltaText('openai', resAdmin.body);
+      assert.equal(admin.text, `${prefix}${VALID_VECTORS.CN_PHONE}${sep}${VALID_VECTORS.EMAIL}${suffix}`);
+      assert.equal(admin.text.includes('\uFFFD'), false);
+      assert.equal(admin.text.includes('[CN_PHONE_'), false);
+      assert.equal(admin.text.includes('[EMAIL_'), false);
+
+      const resFront = await gw.dispatch({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { 'x-nexusclaw-role': 'frontline_agent' },
+        body: reqBody,
+      });
+      assert.equal(resFront.status, 200);
+      const front = collectAllSseDeltaText('openai', resFront.body);
+      assert.equal(front.text, `${prefix}138****8000${sep}co***@example-enterprise.com${suffix}`);
+      assert.equal(front.text.includes('\uFFFD'), false);
+      assert.equal(front.text.includes(VALID_VECTORS.CN_PHONE), false);
+      assert.equal(front.text.includes(VALID_VECTORS.EMAIL), false);
+      assert.equal(front.text.includes('[CN_PHONE_'), false);
+
+      const resExternal = await gw.dispatch({
+        method: 'POST',
+        url: '/v1/chat/completions',
+        headers: { 'x-nexusclaw-role': 'external_readonly' },
+        body: reqBody,
+      });
+      assert.equal(resExternal.status, 200);
+      const external = collectAllSseDeltaText('openai', resExternal.body);
+      assert.equal(external.text, `${prefix}${capturedTokens[0]}${sep}${capturedTokens[1]}${suffix}`);
+      assert.equal(external.text.includes('\uFFFD'), false);
+      assert.equal(external.text.includes(VALID_VECTORS.CN_PHONE), false);
+      assert.equal(external.text.includes(VALID_VECTORS.EMAIL), false);
+      assert.equal(external.text.includes('[['), false);
+      assert.equal((external.text.match(/\[/g) || []).length, 2);
+      assert.equal((external.text.match(/\]/g) || []).length, 2);
+    }
   } finally {
     gw.close();
   }

@@ -142,14 +142,41 @@ export class StreamingTokenRestorer {
 export class SseFrameParser {
   constructor() {
     this.buffer = '';
+    this.decoder = new TextDecoder('utf-8');
+    this._decoderPending = false;
   }
 
   /**
-   * Feed raw UTF-8 text chunk and return an array of complete parsed SSE frame objects.
+   * Append text to the frame buffer and normalize CRLF line endings.
+   */
+  _appendText(text) {
+    if (!text) return;
+    this.buffer = (this.buffer + text).replace(/\r\n/g, '\n');
+  }
+
+  /**
+   * Feed a raw UTF-8 chunk (string, Buffer, Uint8Array, or ArrayBuffer) and return
+   * complete parsed SSE frame objects. Byte chunks are decoded incrementally with
+   * TextDecoder({ stream: true }) so multi-byte characters split across arbitrary
+   * 1-byte or 2-byte TCP slices are reassembled without U+FFFD replacement chars.
    */
   push(chunk) {
-    if (!chunk) return [];
-    this.buffer += chunk.replace(/\r\n/g, '\n');
+    if (chunk === null || chunk === undefined) return [];
+    let text;
+    if (typeof chunk === 'string') {
+      if (this._decoderPending) {
+        text = this.decoder.decode() + chunk;
+        this._decoderPending = false;
+      } else {
+        text = chunk;
+      }
+    } else if (chunk instanceof Uint8Array || ArrayBuffer.isView(chunk) || chunk instanceof ArrayBuffer) {
+      text = this.decoder.decode(chunk, { stream: true });
+      this._decoderPending = true;
+    } else {
+      text = String(chunk);
+    }
+    this._appendText(text);
     const frames = [];
 
     let sepIdx;
@@ -164,9 +191,13 @@ export class SseFrameParser {
   }
 
   /**
-   * Flush any trailing unterminated SSE frame at EOF.
+   * Flush any trailing unterminated SSE frame and pending decoder bytes at EOF.
    */
   flush() {
+    if (this._decoderPending) {
+      this._appendText(this.decoder.decode());
+      this._decoderPending = false;
+    }
     if (this.buffer.trim().length === 0) {
       this.buffer = '';
       return [];
